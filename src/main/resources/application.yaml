@@ -1,0 +1,33 @@
+server:
+  address: 127.0.0.1
+
+spring:
+  config:
+    import: "optional:file:./.env[.properties]"
+  application:
+    name: spring-ai-project
+  data:
+    redis:
+      host: 127.0.0.1
+      port: 6380
+  ai:
+    deepseek:
+      api-key: ${DEEPSEEK_API_KEY}
+
+      chat:
+        model: deepseek-v4-flash
+      base-url: https://api.deepseek.com
+    mcp:
+      client:
+        enabled: ${GITHUB_MCP_ENABLED:false}
+        type: SYNC
+        stdio:
+          servers-configuration: classpath:/mcp/mcp-server-config.json
+
+
+logging:
+  threshold:
+    console: DEBUG
+  level:
+    reactor.netty.channel.FluxReceive: ERROR
+    org.springframework.ai.chat.client.advisor: DEBUG

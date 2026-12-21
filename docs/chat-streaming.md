@@ -675,3 +675,82 @@ form.onsubmit = async e => {
 - [MDN · Fetch 响应流](https://developer.mozilla.org/en-US/docs/Web/API/Fetch_API/Using_Fetch#streaming_the_response_body)
 - [Spring WebFlux · WebSocket](https://docs.spring.io/spring-framework/reference/web/webflux-websocket.html)
 - [eventsource-parser](https://github.com/rexxars/eventsource-parser)
+
+## SSE GET frontend page
+
+Save the following page as `src/main/resources/static/sse-get.html`. Start the application and open `http://127.0.0.1:8080/sse-get.html`. It submits a question with `POST /api/chat/resume/start`, then receives events with native `EventSource` from `GET /api/chat/resume/events`. The browser automatically retries a dropped EventSource connection. The server must assign increasing event IDs so the browser can send `Last-Event-ID` after reconnecting and the server can replay missed events.
+
+```html
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SSE GET Chat</title>
+</head>
+<body>
+  <form id="chat-form">
+    <input id="question" required placeholder="?????">
+    <button id="send">??</button>
+    <button id="stop" type="button" disabled>??</button>
+  </form>
+  <pre id="answer"></pre>
+  <script>
+    const form = document.querySelector('#chat-form');
+    const question = document.querySelector('#question');
+    const answer = document.querySelector('#answer');
+    const send = document.querySelector('#send');
+    const stop = document.querySelector('#stop');
+    const conversationId = crypto.randomUUID();
+    let source;
+    let finished = false;
+
+    function closeStream(message = '') {
+      source?.close();
+      source = undefined;
+      finished = true;
+      send.disabled = false;
+      stop.disabled = true;
+      if (message) answer.textContent += `\n${message}`;
+    }
+
+    stop.onclick = () => closeStream('Connection closed');
+    form.onsubmit = async event => {
+      event.preventDefault();
+      const text = question.value.trim();
+      if (!text || source) return;
+      answer.textContent = '';
+      send.disabled = true;
+      stop.disabled = false;
+      finished = false;
+      const requestId = crypto.randomUUID();
+      try {
+        const response = await fetch('/api/chat/resume/start', {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({conversationId, requestId, question: text})
+        });
+        if (!response.ok) throw new Error(`?????HTTP ${response.status}`);
+        const query = new URLSearchParams({conversationId, requestId});
+        source = new EventSource(`/api/chat/resume/events?${query}`);
+        source.addEventListener('message', event => answer.textContent += event.data);
+        source.addEventListener('done', () => closeStream());
+        source.addEventListener('error', event => {
+          // Keep the stream open on a transient network error. EventSource retries automatically.
+          if (event instanceof MessageEvent && event.data) {
+            closeStream(event.data);
+          } else if (source?.readyState === EventSource.CONNECTING) {
+            answer.textContent += '\nConnection lost, reconnecting...';
+          } else if (source?.readyState === EventSource.CLOSED && !finished) {
+            closeStream('Connection closed');
+          }
+        });
+      } catch (error) {
+        closeStream(error.message);
+      }
+    };
+  </script>
+</body>
+</html>
+```
+Server events must include increasing `id` values, for example `id: 12`. After reconnecting, the browser sends `Last-Event-ID: 12`. The server should replay events after that ID. Once `done` is received, the frontend calls `close()` and stops reconnecting.

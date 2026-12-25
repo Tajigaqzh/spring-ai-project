@@ -72,5 +72,5 @@ group by d.name, d.location;
 
 
 
-
+show index
 
